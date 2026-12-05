@@ -224,10 +224,15 @@ function renderInspector() {
                         <i class="fa-solid ${isTimeOk ? 'fa-circle-check' : 'fa-circle-xmark'}"></i>
                         <span><strong>Replay Attack Prevention:</strong> Timestamp drift is <strong>${timeDiff}</strong> (threshold: &le; 300s).</span>
                     </div>
-                    <div class="audit-item ${evt.is_signature_valid ? 'pass' : 'fail'}">
-                        <i class="fa-solid ${evt.is_signature_valid ? 'fa-circle-check' : 'fa-circle-xmark'}"></i>
-                        <span><strong>HMAC-SHA256 Match:</strong> Computed signature matches <code>X-Inavate-Signature</code> header.</span>
+                    <div class="audit-item ${evt.is_signature_valid && !evt.is_legacy_valid ? 'pass' : 'fail'}">
+                        <i class="fa-solid ${evt.is_signature_valid && !evt.is_legacy_valid ? 'fa-circle-check' : 'fa-circle-xmark'}"></i>
+                        <span><strong>Primary HMAC-SHA256 Match:</strong> ${evt.is_legacy_valid ? 'Primary <code>X-Inavate-Signature</code> did not match active secret.' : 'Computed signature matches <code>X-Inavate-Signature</code> header.'}</span>
                     </div>
+                    ${evt.legacy_signature ? `
+                    <div class="audit-item ${evt.is_legacy_valid ? 'pass' : 'fail'}">
+                        <i class="fa-solid ${evt.is_legacy_valid ? 'fa-circle-check' : 'fa-circle-xmark'}"></i>
+                        <span><strong>Legacy Fallback Match:</strong> ${evt.is_legacy_valid ? 'Verified via <code>X-Inavate-Signature-Legacy</code> during key rotation grace period.' : '<code>X-Inavate-Signature-Legacy</code> did not match.'}</span>
+                    </div>` : ''}
                     <div class="audit-item ${evt.is_signature_valid ? 'pass' : 'fail'}">
                         <i class="fa-solid ${evt.is_signature_valid ? 'fa-circle-check' : 'fa-circle-xmark'}"></i>
                         <span><strong>Constant-Time Compare:</strong> Verified using <code>subtle.ConstantTimeCompare</code> to prevent timing attacks.</span>
@@ -239,13 +244,18 @@ function renderInspector() {
                     <table class="header-table">
                         <tr>
                             <td style="width:200px; font-weight:600;">Header Signature:</td>
-                            <td class="mono" style="word-break:break-all; font-size:0.82rem; font-weight:600; color:${evt.is_signature_valid ? 'var(--success-dark)' : 'var(--danger-dark)'};">${escapeHtml(evt.signature_header || 'Missing')}</td>
+                            <td class="mono" style="word-break:break-all; font-size:0.82rem; font-weight:600; color:${evt.is_signature_valid && !evt.is_legacy_valid ? 'var(--success-dark)' : 'var(--danger-dark)'};">${escapeHtml(evt.signature_header || 'Missing')}</td>
                         </tr>
+                        ${evt.legacy_signature ? `
+                        <tr>
+                            <td style="font-weight:600;">Legacy Header Signature:</td>
+                            <td class="mono" style="word-break:break-all; font-size:0.82rem; font-weight:600; color:${evt.is_legacy_valid ? 'var(--success-dark)' : 'var(--danger-dark)'};">${escapeHtml(evt.legacy_signature)}</td>
+                        </tr>` : ''}
                         <tr>
                             <td style="font-weight:600;">Computed Signature:</td>
                             <td class="mono" style="word-break:break-all; font-size:0.82rem; color:var(--text-color);">${escapeHtml(evt.computed_signature || 'N/A')}</td>
                         </tr>
-                        ${evt.verification_error ? `<tr><td style="font-weight:600;">Verification Failure:</td><td style="color:var(--danger-dark); font-weight:600;">${escapeHtml(evt.verification_error)}</td></tr>` : ''}
+                        ${evt.verification_error ? `<tr><td style="font-weight:600;">Verification Note:</td><td style="color:${evt.is_legacy_valid ? 'var(--warning-color)' : 'var(--danger-dark)'}; font-weight:600;">${escapeHtml(evt.verification_error)}</td></tr>` : ''}
                     </table>
                 </div>
             </div>
@@ -356,6 +366,7 @@ function clearEventList() {
 
 function formatStatusLabel(st) {
     if (!st || st === 'verified') return 'Verified';
+    if (st === 'verified_legacy') return 'Verified (Legacy)';
     if (st === 'invalid_signature') return 'Invalid Sig';
     if (st === 'expired_timestamp') return 'Expired TS';
     if (st === 'missing_headers') return 'Missing Headers';

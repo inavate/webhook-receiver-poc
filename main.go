@@ -192,13 +192,25 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 				record.VerificationStatus = "verified"
 			}
 		} else {
-			// Check legacy signature if present
+			// Check legacy signature if present (zero-downtime secret rotation grace window)
 			if legacySignature != "" {
 				record.IsLegacyValid = (subtle.ConstantTimeCompare([]byte(legacySignature), []byte(computed)) == 1)
 			}
-			if record.VerificationStatus == "" {
+			if record.IsLegacyValid {
+				record.IsSignatureValid = true
+				if record.VerificationStatus == "" {
+					record.VerificationStatus = "verified_legacy"
+				}
+				record.VerificationError = "Primary X-Inavate-Signature failed; verified using X-Inavate-Signature-Legacy"
+				log.Printf("[Webhook Ingest] Primary X-Inavate-Signature failed; verified via X-Inavate-Signature-Legacy (id=%s type=%s diff=%ds)\n",
+					record.ID, record.EventType, record.TimeDiffSeconds)
+			} else if record.VerificationStatus == "" {
 				record.VerificationStatus = "invalid_signature"
-				record.VerificationError = "Computed HMAC-SHA256 signature does not match X-Inavate-Signature header"
+				if legacySignature != "" {
+					record.VerificationError = "Computed HMAC-SHA256 signature does not match X-Inavate-Signature or X-Inavate-Signature-Legacy header"
+				} else {
+					record.VerificationError = "Computed HMAC-SHA256 signature does not match X-Inavate-Signature header"
+				}
 			}
 		}
 	}
@@ -209,8 +221,8 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 	// Broadcast to all connected web dashboard clients via SSE
 	broadcastSSE("new_event", record)
 
-	log.Printf("[Webhook Ingest] Received event: id=%s type=%s status=%s (valid_sig=%t diff=%ds)\n",
-		record.ID, record.EventType, record.VerificationStatus, record.IsSignatureValid, record.TimeDiffSeconds)
+	log.Printf("[Webhook Ingest] Received event: id=%s type=%s status=%s (valid_sig=%t legacy_valid=%t diff=%ds)\n",
+		record.ID, record.EventType, record.VerificationStatus, record.IsSignatureValid, record.IsLegacyValid, record.TimeDiffSeconds)
 
 	// 4. Return Prompt HTTP 200 OK Acknowledgment
 	w.Header().Set("Content-Type", "application/json")
@@ -219,6 +231,7 @@ func handleWebhook(w http.ResponseWriter, r *http.Request) {
 		"status":          "acknowledged",
 		"event_id":        record.ID,
 		"signature_valid": record.IsSignatureValid,
+		"legacy_valid":    record.IsLegacyValid,
 		"status_detail":   record.VerificationStatus,
 		"received_at":     record.ReceivedAt,
 	})

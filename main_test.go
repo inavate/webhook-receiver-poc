@@ -110,6 +110,47 @@ func TestWebhookVerification_ExpiredTimestamp(t *testing.T) {
 	}
 }
 
+func TestWebhookVerification_LegacySignatureFallback(t *testing.T) {
+	oldSecret := "old-secret-1234"
+	newSecret := "new-secret-5678"
+	setSecret(oldSecret)
+
+	nowStr := strconv.FormatInt(time.Now().Unix(), 10)
+	rawBody := `{"id":"evt_legacy_1","event":"transaction.status_changed"}`
+
+	sigPayload := nowStr + "." + rawBody
+	primarySig := computeHMACSHA256(sigPayload, newSecret)
+	legacySig := computeHMACSHA256(sigPayload, oldSecret)
+
+	req := httptest.NewRequest(http.MethodPost, "/webhook", bytes.NewReader([]byte(rawBody)))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Inavate-Timestamp", nowStr)
+	req.Header.Set("X-Inavate-Signature", primarySig)
+	req.Header.Set("X-Inavate-Signature-Legacy", legacySig)
+
+	w := httptest.NewRecorder()
+	handleWebhook(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 OK acknowledgment, got %d", w.Code)
+	}
+
+	var resp map[string]interface{}
+	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
+		t.Fatalf("failed to decode response: %v", err)
+	}
+
+	if resp["signature_valid"] != true {
+		t.Errorf("expected signature_valid to be true, got %v", resp["signature_valid"])
+	}
+	if resp["legacy_valid"] != true {
+		t.Errorf("expected legacy_valid to be true, got %v", resp["legacy_valid"])
+	}
+	if resp["status_detail"] != "verified_legacy" {
+		t.Errorf("expected status_detail verified_legacy, got %v", resp["status_detail"])
+	}
+}
+
 // ---------------------------------------------------------------------------
 // Security Attack Defense Test Suite
 // Demonstrates how a webhook receiver avoids attacks and drops invalid requests

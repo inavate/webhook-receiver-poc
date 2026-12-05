@@ -586,6 +586,12 @@ body {
     border: 1px solid var(--success-border);
 }
 
+.status-verified_legacy {
+    background: var(--warning-light);
+    color: var(--warning-color);
+    border: 1px solid var(--warning-border);
+}
+
 .status-invalid_signature {
     background: var(--danger-light);
     color: var(--danger-dark);
